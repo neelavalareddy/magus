@@ -6,11 +6,9 @@ let redisClient = null;
 export const initRedis = async () => {
   try {
     redisClient = new Redis({
-      url: process.env.UPSTASH_URL || process.env.REDIS_URL,
-      // TODO: HotSwap — Upstash doesn't support socket reconnection strategy, handles reconnection automatically
+      url: process.env.UPSTASH_REDIS_REST_URL,
+      token: process.env.UPSTASH_REDIS_REST_TOKEN,
     });
-
-    // TODO: HotSwap — Upstash doesn't support event listeners for error/connect events
     console.log('Redis client initialized');
     return redisClient;
   } catch (error) {
@@ -39,9 +37,9 @@ export const setPresence = async (userId, status, expiresAt = null) => {
     
     if (expiresAt) {
       const ttl = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
-      await redisClient.setex(key, ttl, JSON.stringify(data));
+      await redisClient.set(key, data, { ex: ttl });
     } else {
-      await redisClient.set(key, JSON.stringify(data));
+      await redisClient.set(key, data);
     }
     
     return data;
@@ -57,19 +55,17 @@ export const getPresence = async (userId) => {
   
   try {
     const key = `presence:${userId}`;
-    const data = await redisClient.get(key);
+    const data = await redisClient.get(key); // already returns a parsed object
     
     if (!data) return null;
     
-    const parsed = JSON.parse(data);
-    
     // Check if expired
-    if (parsed.expires_at && new Date(parsed.expires_at) < new Date()) {
+    if (data.expires_at && new Date(data.expires_at) < new Date()) {
       await redisClient.del(key);
       return null;
     }
     
-    return parsed;
+    return data;
   } catch (error) {
     console.error('Error getting presence:', error);
     return null;
@@ -88,13 +84,13 @@ export const getMultiplePresences = async (userIds) => {
     userIds.forEach((userId, index) => {
       if (values[index]) {
         try {
-          const parsed = JSON.parse(values[index]);
+          const parsed = values[index]; // already an object, no JSON.parse needed
           // Check expiration
           if (!parsed.expires_at || new Date(parsed.expires_at) >= new Date()) {
             presences[userId] = parsed;
           }
         } catch (e) {
-          // Invalid JSON, skip
+          // Invalid value, skip
         }
       }
     });
@@ -131,7 +127,7 @@ export const publishPresenceUpdate = async (userId, presence) => {
   try {
     await redisClient.publish(
       'presence:updates',
-      JSON.stringify({ userId, presence })
+      { userId, presence }
     );
   } catch (error) {
     console.error('Error publishing presence update:', error);
