@@ -2,7 +2,6 @@ import { Server } from 'socket.io';
 import { setPresence, publishPresenceUpdate, getRedis } from './redis.js';
 
 let io = null;
-let redisSubscriber = null;
 
 export const initSocket = (server) => {
   io = new Server(server, {
@@ -80,7 +79,7 @@ export const initSocket = (server) => {
     });
   });
 
-  // Subscribe to Redis presence updates
+  // Subscribe to Redis presence updates (Upstash HTTP-based pub/sub)
   setupRedisSubscription();
 
   return io;
@@ -92,13 +91,11 @@ const setupRedisSubscription = async () => {
   if (!redis) return;
 
   try {
-    redisSubscriber = redis.duplicate();
-    await redisSubscriber.connect();
-    
-    await redisSubscriber.subscribe('presence:updates', (message) => {
+    const subscription = await redis.subscribe(['presence:updates']);
+    subscription.on('message', (data) => {
       try {
-        const { userId, presence } = JSON.parse(message);
-        
+        const { userId, presence } = data.message;
+
         // Broadcast to all connected clients
         if (io) {
           io.emit('presence-changed', {
@@ -112,7 +109,7 @@ const setupRedisSubscription = async () => {
         console.error('Error processing Redis presence message:', error);
       }
     });
-    
+
     console.log('Redis pub/sub subscription active');
   } catch (error) {
     console.error('Error setting up Redis subscription:', error);
@@ -125,4 +122,3 @@ export const getIO = () => {
   }
   return io;
 };
-
