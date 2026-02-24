@@ -28,10 +28,10 @@ npm install
 createdb magus
 ```
 
-3. Set up Redis (optional - app works without it but presence features will be limited):
-```bash
-redis-server
-```
+3. Set up Upstash Redis (optional - app works without it but presence features will be limited):
+   - Create a free database at https://console.upstash.com
+   - Copy the REST URL and REST Token from the database details page
+   - Set UPSTASH_URL and UPSTASH_TOKEN in your .env file
 
 4. Configure environment variables (copy `.env.example` to `.env`):
 ```bash

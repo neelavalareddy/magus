@@ -92,13 +92,16 @@ const setupRedisSubscription = async () => {
   if (!redis) return;
 
   try {
-    redisSubscriber = redis.duplicate();
-    await redisSubscriber.connect();
-    
-    await redisSubscriber.subscribe('presence:updates', (message) => {
+    // @upstash/redis is HTTP-based: use subscribe([channel]) which returns
+    // a subscriber with an .on('message', handler) event emitter API.
+    // No duplicate() or connect() calls needed.
+    redisSubscriber = await redis.subscribe(['presence:updates']);
+
+    redisSubscriber.on('message', (data) => {
       try {
-        const { userId, presence } = JSON.parse(message);
-        
+        // @upstash/redis auto-deserializes the message — no JSON.parse needed
+        const { userId, presence } = data.message;
+
         // Broadcast to all connected clients
         if (io) {
           io.emit('presence-changed', {
@@ -112,7 +115,7 @@ const setupRedisSubscription = async () => {
         console.error('Error processing Redis presence message:', error);
       }
     });
-    
+
     console.log('Redis pub/sub subscription active');
   } catch (error) {
     console.error('Error setting up Redis subscription:', error);

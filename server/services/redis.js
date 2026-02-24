@@ -6,11 +6,12 @@ let redisClient = null;
 export const initRedis = async () => {
   try {
     redisClient = new Redis({
-      url: process.env.UPSTASH_URL || process.env.REDIS_URL,
-      // TODO: HotSwap — Upstash doesn't support socket reconnection strategy, handles reconnection automatically
+      url: process.env.UPSTASH_URL,
+      token: process.env.UPSTASH_TOKEN,
+      // Upstash is HTTP-based: no TCP socket, no reconnection strategy needed,
+      // no event listeners for error/connect — handled automatically.
     });
 
-    // TODO: HotSwap — Upstash doesn't support event listeners for error/connect events
     console.log('Redis client initialized');
     return redisClient;
   } catch (error) {
@@ -39,9 +40,9 @@ export const setPresence = async (userId, status, expiresAt = null) => {
     
     if (expiresAt) {
       const ttl = Math.floor((expiresAt.getTime() - Date.now()) / 1000);
-      await redisClient.setex(key, ttl, JSON.stringify(data));
+      await redisClient.set(key, data, { ex: ttl });
     } else {
-      await redisClient.set(key, JSON.stringify(data));
+      await redisClient.set(key, data);
     }
     
     return data;
@@ -61,7 +62,7 @@ export const getPresence = async (userId) => {
     
     if (!data) return null;
     
-    const parsed = JSON.parse(data);
+    const parsed = data; // @upstash/redis auto-deserializes JSON
     
     // Check if expired
     if (parsed.expires_at && new Date(parsed.expires_at) < new Date()) {
@@ -88,13 +89,13 @@ export const getMultiplePresences = async (userIds) => {
     userIds.forEach((userId, index) => {
       if (values[index]) {
         try {
-          const parsed = JSON.parse(values[index]);
+          const parsed = values[index]; // already deserialized by @upstash/redis
           // Check expiration
           if (!parsed.expires_at || new Date(parsed.expires_at) >= new Date()) {
             presences[userId] = parsed;
           }
         } catch (e) {
-          // Invalid JSON, skip
+          // Invalid value, skip
         }
       }
     });
@@ -131,7 +132,7 @@ export const publishPresenceUpdate = async (userId, presence) => {
   try {
     await redisClient.publish(
       'presence:updates',
-      JSON.stringify({ userId, presence })
+      { userId, presence }
     );
   } catch (error) {
     console.error('Error publishing presence update:', error);
